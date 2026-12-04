@@ -1,0 +1,46 @@
+{
+  "title": "Session replay",
+  "uid": "rrweb-replay",
+  "schemaVersion": 39,
+  "time": { "from": "now-24h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "app",
+        "type": "textbox",
+        "label": "App",
+        "query": "webcaldav",
+        "current": { "text": "webcaldav", "value": "webcaldav" }
+      },
+      {
+        "name": "session",
+        "type": "textbox",
+        "label": "Session",
+        "query": "",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "How to use",
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 },
+      "options": {
+        "mode": "markdown",
+        "content": "Paste a session id into the **Session** variable above. Ids come from `GET /sessions` on the replay store, or from a Loki table of `faro.session_recording.stored` lines.\n\nThe panel reads the recording from the store directly: the chunks are objects in Garage and no datasource can reach them."
+      }
+    },
+    {
+      "type": "opendiy-rrwebreplay-panel",
+      "title": "Replay",
+      "gridPos": { "h": 22, "w": 24, "x": 0, "y": 4 },
+      "options": {
+        "storeUrl": "https://replay.opendiy.vn",
+        "app": "$app",
+        "session": "$session",
+        "showContext": true
+      }
+    }
+  ]
+}

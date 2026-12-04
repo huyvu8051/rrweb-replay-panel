@@ -1,0 +1,119 @@
+import React from 'react';
+import { useStyles2 } from '@grafana/ui';
+import { css } from '@emotion/css';
+import type { GrafanaTheme2 } from '@grafana/data';
+import type { Row } from '../replay/types';
+import { bytes, fmt } from '../replay/fmt';
+
+/**
+ * The requests, as close to a network panel as the data allows.
+ *
+ * Two things it will not show, and says so rather than leaving columns that
+ * are always empty:
+ *
+ * The HTTP method, and request or response headers and bodies. Resource
+ * Timing does not carry them; DevTools has them because it is the network
+ * stack.
+ *
+ * The phase breakdown and the sizes, for any cross-origin response whose
+ * origin does not send `Timing-Allow-Origin`. That is a privacy default,
+ * not a gap in this panel.
+ */
+export function Network({ rows }: { rows: Row[] }) {
+  const styles = useStyles2(getStyles);
+  const nets = rows.map((r) => r.net!).filter(Boolean);
+  if (!nets.length) {
+    return <p className={styles.empty}>No requests in this recording.</p>;
+  }
+  const slowest = nets.reduce((m, n) => Math.max(m, n.ms || 0), 1);
+  const transferred = nets.reduce((a, n) => a + (n.transfer || n.encoded || 0), 0);
+  const anyDetail = nets.some((n) => n.detailed);
+
+  return (
+    <>
+      <div className={styles.note}>
+        {nets.length} requests · {transferred ? `${bytes(transferred)} transferred` : 'sizes hidden'}
+        {!anyDetail && (
+          <div>These origins send no Timing-Allow-Origin, so the browser zeroes dns/tcp/tls/wait and the sizes.</div>
+        )}
+        <div>No method and no headers: Resource Timing does not carry them.</div>
+      </div>
+      <div className={styles.list}>
+        {rows.map((r, i) => {
+          const n = r.net!;
+          const slow = (n.ms || 0) >= slowest * 0.6;
+          return (
+            <div key={i} className={styles.row} title={n.url}>
+              <span className={styles.at}>{fmt(r.at)}</span>
+              <span className={styles.path}>{n.path || n.url}</span>
+              <span className={styles.dim}>{n.initiator === 'xmlhttprequest' ? 'xhr' : n.initiator}</span>
+              <span className={n.status >= 400 ? styles.bad : styles.ok}>{n.status || '—'}</span>
+              <span className={styles.dim}>{n.transfer || n.encoded ? bytes(n.transfer || n.encoded) : '—'}</span>
+              <span className={slow ? styles.slow : styles.dim}>{n.ms}ms</span>
+              <span className={styles.wf}>
+                {n.detailed ? (
+                  phases(n).map((p, j) => (
+                    <span
+                      key={j}
+                      title={`${p.name} ${Math.round(p.ms)}ms`}
+                      className={styles.phase}
+                      style={{ width: `${Math.max(0.5, (p.ms / slowest) * 100)}%`, background: p.colour }}
+                    />
+                  ))
+                ) : (
+                  // One flat bar, never six segments of zero width claiming
+                  // a breakdown that is not in the data.
+                  <span
+                    className={styles.phase}
+                    style={{ width: `${Math.max(1.5, ((n.ms || 0) / slowest) * 100)}%`, background: slow ? '#d8a757' : '#5fc0d6' }}
+                  />
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** Phases in the order a request spends the time in. */
+function phases(n: NonNullable<Row['net']>) {
+  return [
+    { name: 'redirect', ms: n.redirect, colour: '#8a6bbf' },
+    { name: 'dns', ms: n.dns, colour: '#6f8fd0' },
+    { name: 'tcp', ms: n.tcp, colour: '#d08f3c' },
+    { name: 'tls', ms: n.tls, colour: '#c2562f' },
+    { name: 'wait', ms: n.request, colour: '#4a9e6f' },
+    { name: 'receive', ms: n.response, colour: '#5fc0d6' },
+  ].filter((p) => p.ms > 0);
+}
+
+const getStyles = (theme: GrafanaTheme2) => ({
+  note: css({
+    padding: theme.spacing(1),
+    color: theme.colors.text.secondary,
+    fontSize: theme.typography.bodySmall.fontSize,
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
+  }),
+  list: css({ maxHeight: 420, overflowY: 'auto' }),
+  row: css({
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0,1fr) 44px 32px 48px 48px',
+    gap: theme.spacing(0.5),
+    alignItems: 'center',
+    padding: theme.spacing(0.75, 1),
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
+    fontFamily: theme.typography.fontFamilyMonospace,
+    fontSize: 11,
+  }),
+  at: css({ color: theme.colors.text.secondary }),
+  path: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  dim: css({ color: theme.colors.text.secondary, textAlign: 'right' }),
+  ok: css({ color: theme.colors.success.text, textAlign: 'right' }),
+  bad: css({ color: theme.colors.error.text, textAlign: 'right' }),
+  slow: css({ color: theme.colors.warning.text, textAlign: 'right' }),
+  wf: css({ gridColumn: '2 / 7', display: 'flex', height: 4, borderRadius: 2, overflow: 'hidden' }),
+  phase: css({ height: '100%' }),
+  empty: css({ padding: theme.spacing(2), color: theme.colors.text.secondary }),
+});

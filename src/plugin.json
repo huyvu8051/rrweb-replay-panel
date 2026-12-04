@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "panel",
+  "name": "Session Replay (rrweb)",
+  "id": "opendiy-rrwebreplay-panel",
+  "info": {
+    "keywords": [
+      "panel",
+      "rrweb",
+      "session replay",
+      "faro",
+      "frontend observability"
+    ],
+    "description": "Plays rrweb session recordings from faro-replay-store, with the errors, console lines and network calls from the same session beside them.",
+    "author": {
+      "name": "Opendiy"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "links": [],
+    "screenshots": [],
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "dependencies": {
+    "grafanaDependency": ">=13.2.0",
+    "plugins": []
+  }
+}
