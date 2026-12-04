@@ -9,6 +9,7 @@ import { fetchChunks, fetchContext } from '../replay/store';
 import type { Analysis, Recording, Row } from '../replay/types';
 import { useThrottledSetter } from '../replay/useThrottled';
 import { Player } from './Player';
+import { Console } from './Console';
 import { Feed } from './Feed';
 import { Network } from './Network';
 
@@ -38,7 +39,7 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
   // every session change, and React's own lint rule says so.
   const [loaded, setLoaded] = useState<Loaded>({ key: '', recordings: [], context: [] });
   const [picked, setPicked] = useState(0);
-  const [tab, setTab] = useState<'feed' | 'net'>('feed');
+  const [tab, setTab] = useState<'feed' | 'console' | 'net'>('feed');
   // The playhead, throttled: the player reports it every frame and the
   // lists only need it often enough to move a highlight.
   const [currentMs, setCurrentMs] = useThrottledSetter(250);
@@ -113,6 +114,11 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
   }
 
   const nets = context.filter((r) => r.kind === 'network');
+  // Console lines stay in the feed as well as having a tab of their own.
+  // An error matters in the timeline because of the click before it, and
+  // matters in the console without the clicks; DevTools makes the same
+  // split.
+  const logs = context.filter((r) => r.kind === 'log' || r.kind === 'warn' || r.kind === 'error');
   // Network rows are kept out of the feed: one real session carried 61 of
   // them against 14 of everything else. A feed they outnumber is not a feed.
   const feedRows = [...(analysis?.rows ?? []), ...context.filter((r) => r.kind !== 'network')].sort(
@@ -146,29 +152,28 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
             onSeeker={onSeeker}
           />
           <div className={styles.side}>
-            <div className={styles.tabs}>
-              <button
-                className={tab === 'feed' ? styles.tabOn : styles.tab}
-                onClick={() => setTab('feed')}
-                aria-selected={tab === 'feed'}
-                role="tab"
-              >
-                activity
-              </button>
-              <button
-                className={tab === 'net' ? styles.tabOn : styles.tab}
-                onClick={() => setTab('net')}
-                aria-selected={tab === 'net'}
-                role="tab"
-              >
-                network {nets.length ? nets.length : ''}
-              </button>
+            <div className={styles.tabs} role="tablist">
+              {(
+                [
+                  ['feed', 'activity', 0],
+                  ['console', 'console', logs.length],
+                  ['net', 'network', nets.length],
+                ] as const
+              ).map(([id, name, count]) => (
+                <button
+                  key={id}
+                  className={tab === id ? styles.tabOn : styles.tab}
+                  onClick={() => setTab(id)}
+                  aria-selected={tab === id}
+                  role="tab"
+                >
+                  {name} {count ? count : ''}
+                </button>
+              ))}
             </div>
-            {tab === 'feed' ? (
-              <Feed rows={feedRows} currentMs={currentMs} onSeek={seek} />
-            ) : (
-              <Network rows={nets} currentMs={currentMs} onSeek={seek} />
-            )}
+            {tab === 'feed' && <Feed rows={feedRows} currentMs={currentMs} onSeek={seek} />}
+            {tab === 'console' && <Console rows={logs} currentMs={currentMs} onSeek={seek} />}
+            {tab === 'net' && <Network rows={nets} currentMs={currentMs} onSeek={seek} />}
           </div>
         </div>
       )}

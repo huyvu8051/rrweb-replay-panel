@@ -27,6 +27,18 @@ Both are shown — Faro's carry the verdict, the local pass carries which
 control it was, because Faro reports the raw event target and an icon click
 reads as `div`.
 
+**A console tab**, the way a browser's own panel reads it: level filters
+with counts, and a stack trace behind a chevron where there is one worth
+showing. The lines also stay in the activity feed, deliberately — an error
+matters in the timeline because of the click before it, and matters in the
+console without the clicks. DevTools makes the same split.
+
+`console.log` is absent and not by oversight: the SDK's default disabled
+levels include it, and it is both the noisiest and the most likely to
+carry whatever somebody dumped while debugging. `console.error` arrives as
+an exception rather than a log, so the error level holds entries nothing
+ever threw.
+
 **An activity feed** — navigations, clicks, inputs, scroll bursts, plus the
 exceptions, console lines and web vitals the store fetches from Loki. One
 list rather than tabs: watching a replay, the question is what happened
