@@ -1,5 +1,10 @@
+# Pinned to the version production runs. The scaffold defaults to whatever
+# was newest when it was generated, and a panel that works on a Grafana
+# nobody operates has not been tested.
 services:
   grafana:
     extends:
       file: .config/docker-compose-base.yaml
       service: grafana
+    environment:
+      GRAFANA_VERSION: 12.3.1
