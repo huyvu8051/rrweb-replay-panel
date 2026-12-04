@@ -31,10 +31,14 @@ export function Console({
   rows,
   currentMs,
   onSeek,
+  query,
+  follow,
 }: {
   rows: Row[];
   currentMs: number;
   onSeek: (ms: number) => void;
+  query: string;
+  follow: boolean;
 }) {
   const styles = useStyles2(getStyles);
   const [level, setLevel] = useState<Level>('all');
@@ -50,15 +54,18 @@ export function Console({
     return c;
   }, [rows]);
 
-  const shown = useMemo(
-    () => (level === 'all' ? rows : rows.filter((r) => r.kind === level)),
-    [rows, level]
-  );
+  const needle = query.trim().toLowerCase();
+  const shown = useMemo(() => {
+    const byLevel = level === 'all' ? rows : rows.filter((r) => r.kind === level);
+    return needle
+      ? byLevel.filter((r) => `${r.text} ${r.detail ?? ''}`.toLowerCase().includes(needle))
+      : byLevel;
+  }, [rows, level, needle]);
   const active = useMemo(
     () => activeIndex(shown.map((r) => r.at), currentMs),
     [shown, currentMs]
   );
-  const { container, rows: rowEls } = useFollow(active);
+  const { container, rows: rowEls } = useFollow(active, follow);
 
   if (!rows.length) {
     // Naming what is not collected, because an empty console reads as
@@ -92,7 +99,9 @@ export function Console({
         />
       </div>
       <div className={styles.list} ref={container}>
-        {shown.length === 0 && <p className={styles.empty}>Nothing at this level.</p>}
+        {shown.length === 0 && (
+          <p className={styles.empty}>{needle ? 'Nothing matches.' : 'Nothing at this level.'}</p>
+        )}
 
         {shown.map((r, i) => {
           // Only offer the expander when the detail says more than the

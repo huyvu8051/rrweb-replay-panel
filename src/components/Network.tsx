@@ -25,15 +25,29 @@ interface Props {
   rows: Row[];
   currentMs: number;
   onSeek: (ms: number) => void;
+  query: string;
+  follow: boolean;
 }
 
-export function Network({ rows, currentMs, onSeek }: Props) {
+export function Network({ rows: all, currentMs, onSeek, query, follow }: Props) {
   const styles = useStyles2(getStyles);
+  const needle = query.trim().toLowerCase();
+  // Matched on the full URL, not the shortened path: searching for a host
+  // that every row shares would otherwise find nothing.
+  const rows = useMemo(
+    () =>
+      needle
+        ? all.filter((r) => `${r.net?.url ?? ''} ${r.net?.initiator ?? ''} ${r.net?.status ?? ''}`.toLowerCase().includes(needle))
+        : all,
+    [all, needle]
+  );
   const nets = rows.map((r) => r.net!).filter(Boolean);
   const active = useMemo(() => activeIndex(rows.map((r) => r.at), currentMs), [rows, currentMs]);
-  const { container, rows: rowEls } = useFollow(active);
+  const { container, rows: rowEls } = useFollow(active, follow);
   if (!nets.length) {
-    return <p className={styles.empty}>No requests in this recording.</p>;
+    return (
+      <p className={styles.empty}>{needle ? 'Nothing matches.' : 'No requests in this recording.'}</p>
+    );
   }
   const slowest = nets.reduce((m, n) => Math.max(m, n.ms || 0), 1);
   const transferred = nets.reduce((a, n) => a + (n.transfer || n.encoded || 0), 0);

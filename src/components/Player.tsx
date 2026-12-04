@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useRef } from 'react';
-import { useStyles2 } from '@grafana/ui';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useStyles2, Button, IconButton, Tooltip } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
 import rrwebPlayer from 'rrweb-player';
 import 'rrweb-player/dist/style.css';
 import type { Analysis, Recording, Row } from '../replay/types';
 import { fmt } from '../replay/fmt';
+import { pageOf } from '../replay/page';
 
 interface Props {
   recording: Recording;
@@ -38,6 +39,7 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
       return;
     }
     host.current.innerHTML = '';
+    lastTime.current = 0;
     player.current = new rrwebPlayer({
       target: host.current,
       props: {
@@ -50,7 +52,9 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
       },
     });
     player.current.addEventListener('ui-update-current-time', (e: any) => {
-      onTime(typeof e?.payload === 'number' ? e.payload : 0);
+      const ms = typeof e?.payload === 'number' && e.payload >= 0 ? e.payload : 0;
+      lastTime.current = ms;
+      onTime(ms);
     });
 
     return () => {
@@ -67,6 +71,15 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
     // and rebuild it on every frame it reported.
   }, [recording, width, onTime]);
 
+  /// The playhead, as last reported by the player.
+  ///
+  /// Not `getReplayer().getCurrentTime()`, which was the first attempt:
+  /// before anything has been played it returns a number derived from the
+  /// wall clock, and sharing produced `t=-1796358582996`. The value the
+  /// player emits is the one the controls and the lists already agree on.
+  const lastTime = useRef(0);
+  const now = useCallback(() => lastTime.current, []);
+
   const seek = useCallback((ms: number) => {
     try {
       player.current?.goto(Math.max(0, ms));
@@ -81,6 +94,58 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
     onSeeker(seek);
   }, [onSeeker, seek]);
 
+  // A shared link lands on the moment it was taken from. `t` rides on the
+  // dashboard URL alongside the variables, so one link carries the session
+  // and the position without a second mechanism.
+  useEffect(() => {
+    const t = Number(new URLSearchParams(window.location.search).get('t'));
+    if (Number.isFinite(t) && t > 0) {
+      seek(t);
+    }
+  }, [recording, seek]);
+
+  // `null` is idle; the string is what just happened, shown for a moment.
+  const [said, setSaid] = useState<string | null>(null);
+  const say = (what: string) => {
+    setSaid(what);
+    setTimeout(() => setSaid(null), 2500);
+  };
+
+  /// Copy, and always say what happened.
+  ///
+  /// Three outcomes, and the first version handled one. `writeText`
+  /// rejects when the document is not focused -- but it can also simply
+  /// never settle, which is what Chrome does for an unfocused tab, and the
+  /// button then sat there having done nothing and said nothing. The race
+  /// against a timeout removes the silent case.
+  const copy = (text: string, ok: string) => {
+    if (!navigator.clipboard?.writeText) {
+      say('Clipboard unavailable');
+      return;
+    }
+    const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 1500));
+    Promise.race([navigator.clipboard.writeText(text).then(() => 'ok' as const), timeout]).then(
+      (outcome) => say(outcome === 'ok' ? ok : 'Clipboard blocked — select it instead'),
+      () => say('Clipboard blocked — select it instead')
+    );
+  };
+
+  /// Put the moment in the address bar first, then try the clipboard.
+  ///
+  /// The link exists whether or not the copy is allowed: the URL in the
+  /// bar is the shareable thing and the clipboard is a convenience on top.
+  /// Saying so immediately means the button always reports something true,
+  /// even when the clipboard never answers.
+  const share = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('t', String(Math.round(now())));
+    window.history.replaceState(null, '', url.toString());
+    say('Link in address bar');
+    copy(url.toString(), 'Copied');
+  };
+
+  const page = pageOf(recording.events);
+
   const marks = [
     ...analysis.rage.map((r) => ({ at: r.at, kind: 'rage' as const, title: `${r.count} clicks in a row` })),
     ...analysis.dead.map((d) => ({ at: d.at, kind: 'dead' as const, title: 'click with no response' })),
@@ -91,7 +156,43 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
 
   return (
     <div>
+      {(page.title || page.url) && (
+        <div className={styles.header}>
+          {page.title && <span className={styles.pageTitle}>{page.title}</span>}
+          {page.url && (
+            <>
+              <span className={styles.pageUrl} title={page.url}>
+                {page.url}
+              </span>
+              <Tooltip content={said ?? 'Copy URL'}>
+                <IconButton
+                  name={said === 'URL copied' ? 'check' : 'copy'}
+                  aria-label="Copy URL"
+                  size="sm"
+                  onClick={() => copy(page.url!, 'URL copied')}
+                />
+              </Tooltip>
+            </>
+          )}
+        </div>
+      )}
       <div ref={host} className={styles.stage} />
+      <div className={styles.controls}>
+        <Button size="sm" variant="secondary" icon="backward" onClick={() => seek(now() - 10000)}>
+          10s
+        </Button>
+        <Button size="sm" variant="secondary" icon="forward" onClick={() => seek(now() + 10000)}>
+          10s
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={said === 'Copied' ? 'check' : 'share-alt'}
+          onClick={share}
+        >
+          {said ?? 'Share this moment'}
+        </Button>
+      </div>
       {marks.length > 0 && analysis.duration > 0 && (
         <>
           <div className={styles.markers}>
@@ -121,6 +222,24 @@ export function Player({ recording, analysis, context, width, onTime, onSeeker }
 }
 
 const getStyles = (theme: GrafanaTheme2) => ({
+  header: css({
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+    padding: theme.spacing(0, 0, 1),
+    minWidth: 0,
+  }),
+  pageTitle: css({ fontWeight: theme.typography.fontWeightMedium, flex: 'none' }),
+  pageUrl: css({
+    color: theme.colors.text.secondary,
+    fontFamily: theme.typography.fontFamilyMonospace,
+    fontSize: theme.typography.bodySmall.fontSize,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    minWidth: 0,
+  }),
+  controls: css({ display: 'flex', gap: theme.spacing(1), marginTop: theme.spacing(1), flexWrap: 'wrap' }),
   stage: css({ overflowX: 'auto' }),
   markers: css({
     position: 'relative',

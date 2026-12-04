@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelProps, type GrafanaTheme2 } from '@grafana/data';
-import { useStyles2, Alert, Combobox, LoadingPlaceholder } from '@grafana/ui';
+import { useStyles2, Alert, Combobox, LoadingPlaceholder, Input, IconButton, Tooltip } from '@grafana/ui';
 import { css } from '@emotion/css';
 import { ReplayOptions } from '../types';
 import { assemble } from '../replay/recording';
@@ -40,6 +40,12 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
   const [loaded, setLoaded] = useState<Loaded>({ key: '', recordings: [], context: [] });
   const [picked, setPicked] = useState(0);
   const [tab, setTab] = useState<'feed' | 'console' | 'net'>('feed');
+  // One search over whichever list is open, rather than a box per tab --
+  // "find in session" is a question about the session, not about a tab.
+  const [query, setQuery] = useState('');
+  // Following is on by default and can be turned off, because a list that
+  // scrolls itself is wrong for anyone reading rather than watching.
+  const [follow, setFollow] = useState(true);
   // The playhead, throttled: the player reports it every frame and the
   // lists only need it often enough to move a highlight.
   const [currentMs, setCurrentMs] = useThrottledSetter(250);
@@ -171,9 +177,29 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
                 </button>
               ))}
             </div>
-            {tab === 'feed' && <Feed rows={feedRows} currentMs={currentMs} onSeek={seek} />}
-            {tab === 'console' && <Console rows={logs} currentMs={currentMs} onSeek={seek} />}
-            {tab === 'net' && <Network rows={nets} currentMs={currentMs} onSeek={seek} />}
+            <div className={styles.find}>
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.currentTarget.value)}
+                placeholder="find in session…"
+              />
+              <Tooltip content={follow ? 'Following playback' : 'Not following playback'}>
+                <IconButton
+                  name={follow ? 'link' : 'link-broken'}
+                  aria-label="Follow playback"
+                  onClick={() => setFollow((f) => !f)}
+                />
+              </Tooltip>
+            </div>
+            {tab === 'feed' && (
+              <Feed rows={feedRows} currentMs={currentMs} onSeek={seek} query={query} follow={follow} />
+            )}
+            {tab === 'console' && (
+              <Console rows={logs} currentMs={currentMs} onSeek={seek} query={query} follow={follow} />
+            )}
+            {tab === 'net' && (
+              <Network rows={nets} currentMs={currentMs} onSeek={seek} query={query} follow={follow} />
+            )}
           </div>
         </div>
       )}
@@ -192,6 +218,13 @@ const getStyles = (theme: GrafanaTheme2) => ({
     overflow: 'hidden',
   }),
   tabs: css({ display: 'flex', borderBottom: `1px solid ${theme.colors.border.weak}` }),
+  find: css({
+    display: 'flex',
+    gap: theme.spacing(1),
+    alignItems: 'center',
+    padding: theme.spacing(1),
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
+  }),
   tab: css({
     flex: 1,
     border: 'none',

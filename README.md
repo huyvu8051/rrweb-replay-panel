@@ -15,7 +15,19 @@ on, and a log index is an expensive place to keep it.
 ## What it shows
 
 **The player** — rrweb-player, so play/pause, seek, 1-8x, skip-inactive and
-fullscreen come for free.
+fullscreen come for free. On top: skip back and forward ten seconds, the
+recorded page's title and URL with a copy button, and a share link that
+carries the playhead as `?t=` on the dashboard URL.
+
+Share writes the address bar first and tries the clipboard second, because
+`navigator.clipboard.writeText` does not merely reject on an unfocused
+tab -- it can hang, and the first version of the button then did nothing
+and said nothing. The label reports the part that definitely happened and
+upgrades if the copy lands.
+
+**Find in session** sits above the tabs and filters whichever list is
+open, and **follow playback** can be turned off: the highlight stays, the
+list stops scrolling itself away from someone reading it.
 
 **A strip of moments worth jumping to.** Rage and dead clicks, from two
 detectors that fail differently. Faro decides in the browser with a wall

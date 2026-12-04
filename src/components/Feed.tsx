@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { useStyles2, Input } from '@grafana/ui';
+import React, { useMemo } from 'react';
+import { useStyles2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
 import type { Row } from '../replay/types';
@@ -19,12 +19,14 @@ interface Props {
   /** The playhead, so the row being played is the one highlighted. */
   currentMs: number;
   onSeek: (ms: number) => void;
+  /** "Find in session", shared across the tabs rather than per list. */
+  query: string;
+  follow: boolean;
 }
 
-export function Feed({ rows, currentMs, onSeek }: Props) {
+export function Feed({ rows, currentMs, onSeek, query, follow }: Props) {
   const styles = useStyles2(getStyles);
-  const [q, setQ] = useState('');
-  const needle = q.trim().toLowerCase();
+  const needle = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
       needle
@@ -35,13 +37,10 @@ export function Feed({ rows, currentMs, onSeek }: Props) {
   // Computed against what is on screen, not against every row: filtering the
   // list and then highlighting a hidden row would highlight nothing.
   const active = useMemo(() => activeIndex(shown.map((r) => r.at), currentMs), [shown, currentMs]);
-  const { container, rows: rowEls } = useFollow(active);
+  const { container, rows: rowEls } = useFollow(active, follow);
 
   return (
     <>
-      <div className={styles.head}>
-        <Input value={q} onChange={(e) => setQ(e.currentTarget.value)} placeholder="search this session…" />
-      </div>
       <div className={styles.list} ref={container}>
         {shown.length === 0 && <p className={styles.empty}>Nothing matches.</p>}
         {shown.map((r, i) => (
