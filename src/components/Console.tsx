@@ -6,6 +6,7 @@ import type { Row } from '../replay/types';
 import { fmt } from '../replay/fmt';
 import { activeIndex } from '../replay/useThrottled';
 import { useFollow } from '../replay/useFollow';
+import { Details, DetailsToggle } from './Details';
 
 /**
  * The console, the way a browser's own panel reads it.
@@ -125,17 +126,11 @@ export function Console({
                 <span className={styles.text}>{r.text}</span>
               </button>
               {stack && (
-                <button
-                  type="button"
-                  className={styles.chevron}
-                  aria-expanded={!!open[i]}
-                  aria-label={open[i] ? 'Hide stack trace' : 'Show stack trace'}
-                  onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))}
-                >
-                  {open[i] ? '⌄' : '›'}
-                </button>
+                <span className={styles.chevron}>
+                  <DetailsToggle open={!!open[i]} onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} />
+                </span>
               )}
-              {stack && open[i] && <pre className={styles.stack}>{stack}</pre>}
+              {stack && open[i] && <Details text={stack} />}
             </div>
           );
         })}

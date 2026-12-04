@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useStyles2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
@@ -6,6 +6,7 @@ import type { Row } from '../replay/types';
 import { bytes, fmt } from '../replay/fmt';
 import { activeIndex } from '../replay/useThrottled';
 import { useFollow } from '../replay/useFollow';
+import { Details, DetailsToggle } from './Details';
 
 /**
  * The requests, as close to a network panel as the data allows.
@@ -44,6 +45,7 @@ export function Network({ rows: all, currentMs, onSeek, query, follow }: Props) 
   const nets = rows.map((r) => r.net!).filter(Boolean);
   const active = useMemo(() => activeIndex(rows.map((r) => r.at), currentMs), [rows, currentMs]);
   const { container, rows: rowEls } = useFollow(active, follow);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   if (!nets.length) {
     return (
       <p className={styles.empty}>{needle ? 'Nothing matches.' : 'No requests in this recording.'}</p>
@@ -67,16 +69,16 @@ export function Network({ rows: all, currentMs, onSeek, query, follow }: Props) 
           const n = r.net!;
           const slow = (n.ms || 0) >= slowest * 0.6;
           return (
-            <button
-              key={i}
-              type="button"
-              ref={(el) => {
-                rowEls.current[i] = el;
-              }}
-              className={i === active ? styles.rowNow : styles.row}
-              title={n.url}
-              onClick={() => onSeek(r.at)}
-            >
+            <div key={i} className={i === active ? styles.lineNow : styles.line}>
+              <button
+                type="button"
+                ref={(el) => {
+                  rowEls.current[i] = el;
+                }}
+                className={styles.row}
+                title="Jump to this event"
+                onClick={() => onSeek(r.at)}
+              >
               <span className={styles.at}>{fmt(r.at)}</span>
               <span className={styles.path}>{n.path || n.url}</span>
               <span className={styles.dim}>{n.initiator === 'xmlhttprequest' ? 'xhr' : n.initiator}</span>
@@ -102,12 +104,57 @@ export function Network({ rows: all, currentMs, onSeek, query, follow }: Props) 
                   />
                 )}
               </span>
-            </button>
+              </button>
+              <span className={styles.toggle}>
+                <DetailsToggle open={!!open[i]} onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} />
+              </span>
+              {open[i] && <Details attrs={detailsOf(n)} />}
+            </div>
           );
         })}
       </div>
     </>
   );
+}
+
+/**
+ * Everything the browser was willing to say about one request.
+ *
+ * Phases appear only when the origin allowed them to be read, with a line
+ * saying so when it did not -- six zeroes would read as a measurement
+ * rather than as a refusal.
+ */
+function detailsOf(n: NonNullable<Row['net']>): Array<[string, string]> {
+  const out: Array<[string, string]> = [['url', n.url]];
+  if (n.status) {
+    out.push(['status', String(n.status)]);
+  }
+  out.push(['duration', `${n.ms}ms`]);
+  if (n.initiator) {
+    out.push(['initiator', n.initiator]);
+  }
+  if (n.cache) {
+    out.push(['cache', n.cache]);
+  }
+  if (n.blocking) {
+    out.push(['render blocking', n.blocking]);
+  }
+  if (n.detailed) {
+    phases(n).forEach((p) => out.push([p.name, `${Math.round(p.ms)}ms`]));
+    if (n.transfer) {
+      out.push(['transferred', bytes(n.transfer)]);
+    }
+    if (n.encoded) {
+      out.push(['encoded body', bytes(n.encoded)]);
+    }
+    if (n.decoded) {
+      out.push(['decoded body', bytes(n.decoded)]);
+    }
+  } else {
+    out.push(['breakdown', 'hidden — this origin sends no Timing-Allow-Origin']);
+  }
+  out.push(['method', 'not available — Resource Timing carries no method']);
+  return out;
 }
 
 /** Phases in the order a request spends the time in. */
@@ -134,10 +181,8 @@ const netRowBase = (theme: GrafanaTheme2) => ({
   color: theme.colors.text.primary,
   cursor: 'pointer',
   padding: theme.spacing(0.75, 1),
-  borderBottom: `1px solid ${theme.colors.border.weak}`,
   fontFamily: theme.typography.fontFamilyMonospace,
   fontSize: 11,
-  '&:hover': { background: theme.colors.background.secondary },
 });
 
 const getStyles = (theme: GrafanaTheme2) => ({
@@ -148,12 +193,19 @@ const getStyles = (theme: GrafanaTheme2) => ({
     borderBottom: `1px solid ${theme.colors.border.weak}`,
   }),
   list: css({ maxHeight: 420, overflowY: 'auto' }),
-  row: css(netRowBase(theme)),
-  rowNow: css({
-    ...netRowBase(theme),
+  line: css({
+    position: 'relative',
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
+    '&:hover': { background: theme.colors.background.secondary },
+  }),
+  lineNow: css({
+    position: 'relative',
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
     background: theme.colors.background.secondary,
     boxShadow: `inset 2px 0 0 ${theme.colors.primary.border}`,
   }),
+  row: css(netRowBase(theme)),
+  toggle: css({ position: 'absolute', right: 0, top: theme.spacing(0.25) }),
   at: css({ color: theme.colors.text.secondary }),
   path: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   dim: css({ color: theme.colors.text.secondary, textAlign: 'right' }),

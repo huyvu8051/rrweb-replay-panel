@@ -164,3 +164,46 @@ describe('the feed', () => {
     expect(analyse([])).toEqual({ rows: [], rage: [], dead: [], duration: 0 });
   });
 });
+
+describe('event details', () => {
+  it('keeps the full href on a navigation row, not just the path', () => {
+    // The row shows the path because the host repeats on every line; the
+    // detail has to carry what the recording actually held.
+    const r = analyse([meta(0, 'https://x.test/calendar?view=month'), snapshot(10)]);
+    const nav = r.rows.find((x) => x.kind === 'nav')!;
+    expect(nav.text).toBe('/calendar');
+    expect(nav.attrs).toContainEqual(['url', 'https://x.test/calendar?view=month']);
+  });
+
+  it('says when a click was not judged, and why', () => {
+    const events = [meta(0), snapshot(10, [el(7, 'DIV', { class: 'backdrop' })]), click(1000, 7), mutation(40000)];
+    const row = analyse(events).rows.find((x) => x.kind === 'click')!;
+    expect(row.attrs).toContainEqual(['actionable', 'no — not judged for dead or rage']);
+  });
+
+  it('names the inner node a click landed on alongside the control', () => {
+    const button = el(5, 'BUTTON', { 'aria-label': 'Connect' }, [el(6, 'SPAN', { class: 'icon' })]);
+    const row = analyse([meta(0), snapshot(10, [button]), click(1000, 6), mutation(40000)]).rows.find(
+      (x) => x.kind === 'click'
+    )!;
+    expect(row.attrs).toContainEqual(['clicked node', '#6 inside #5']);
+    expect(row.attrs).toContainEqual(['aria-label', 'Connect']);
+  });
+
+  it('never puts an input value in the details', () => {
+    const add = {
+      type: 3,
+      timestamp: T0 + 500,
+      data: { source: 0, adds: [{ parentId: 1, node: el(9, 'INPUT', { placeholder: 'App password' }) }] },
+    } as unknown as eventWithTime;
+    const row = analyse(base([add, input(900, 9)])).rows.find((x) => x.kind === 'input')!;
+    expect(row.attrs).toContainEqual(['value', 'masked by the recorder']);
+    expect(JSON.stringify(row.attrs)).not.toContain('***');
+  });
+
+  it('leaves attrs undefined rather than empty when there is nothing to show', () => {
+    const r = analyse(base([{ type: 1, timestamp: T0 + 20, data: {} } as unknown as eventWithTime]));
+    const load = r.rows.find((x) => x.kind === 'load')!;
+    expect(load.attrs).toBeUndefined();
+  });
+});

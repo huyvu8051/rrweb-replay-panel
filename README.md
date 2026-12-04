@@ -58,6 +58,18 @@ exceptions, console lines and web vitals the store fetches from Loki. One
 list rather than tabs: watching a replay, the question is what happened
 next, not which subsystem recorded it.
 
+**View event details** on every row in every tab, behind the same chevron
+and rendered by the same component — a click opens the element, the node
+it landed on and whether it was judged for rage or dead; a navigation
+opens the full href the row shortened; a request opens its phases, sizes
+and cache state. An input opens which field it was and says the value is
+masked, because it is and re-deriving it here would undo that.
+
+Where something is not available the details say so rather than omitting
+the row — a request shows `method: not available` and, cross-origin,
+`breakdown: hidden`. An absent field reads as a gap in this panel; a
+stated one reads as a limit of the data, which is what it is.
+
 **A network tab** — path, initiator type, status, size, duration, and a
 waterfall. Separate from the feed because one real session carried 61
 requests against 14 of everything else.

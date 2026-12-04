@@ -106,6 +106,12 @@ export function describe(byId: Map<number, Node>, id: number): string {
   return name ? `${tag} ${name}` : tag;
 }
 
+/** Drops the pairs with nothing to say, so a detail view is never padding. */
+function attrsOf(pairs: Array<[string, string | undefined]>): Array<[string, string]> | undefined {
+  const kept = pairs.filter((p): p is [string, string] => Boolean(p[1]));
+  return kept.length ? kept : undefined;
+}
+
 function pathOf(href: string): string {
   try {
     return new URL(href).pathname || href;
@@ -133,7 +139,17 @@ export function analyse(events: eventWithTime[]): Analysis {
     const d = e.data as any;
     if (e.type === E.Meta) {
       navTimes.push(at);
-      rows.push({ at, kind: 'nav', text: pathOf(d?.href || '') });
+      // The row shows the path because the host repeats on every line; the
+      // detail keeps the href the recording actually carried.
+      rows.push({
+        at,
+        kind: 'nav',
+        text: pathOf(d?.href || ''),
+        attrs: attrsOf([
+          ['url', d?.href],
+          ['viewport', d?.width && d?.height ? `${d.width}×${d.height}` : undefined],
+        ]),
+      });
     } else if (e.type === E.Load) {
       rows.push({ at, kind: 'load', text: 'page load' });
     } else if (e.type === E.Custom) {
@@ -144,13 +160,37 @@ export function analyse(events: eventWithTime[]): Analysis {
       } else if (d.source === S.MouseInteraction && d.type === M.Click) {
         const target = actionableTarget(byId, d.id);
         clicks.push({ at, id: target ?? d.id, actionable: target !== undefined });
-        rows.push({ at, kind: 'click', text: describe(byId, target ?? d.id) });
+        const node = byId.get(target ?? d.id);
+        rows.push({
+          at,
+          kind: 'click',
+          text: describe(byId, target ?? d.id),
+          attrs: attrsOf([
+            ['element', node?.tag?.toLowerCase()],
+            ['actionable', target !== undefined ? 'yes' : 'no — not judged for dead or rage'],
+            ['clicked node', target !== undefined && target !== d.id ? `#${d.id} inside #${target}` : `#${d.id}`],
+            ['position', d.x !== undefined ? `${d.x}, ${d.y}` : undefined],
+            ...Object.entries(node?.attrs ?? {})
+              .filter(([k]) => ['id', 'class', 'aria-label', 'title', 'placeholder', 'name', 'type', 'href'].includes(k))
+              .map(([k, v]) => [k, v] as [string, string | undefined]),
+          ]),
+        });
       } else if (d.source === S.MouseInteraction && d.type === M.DblClick) {
         rows.push({ at, kind: 'click', text: `double click · ${describe(byId, d.id)}` });
       } else if (d.source === S.Input) {
         // The value is masked by the recorder. Which field was typed into is
         // the useful half and the safe half.
-        rows.push({ at, kind: 'input', text: describe(byId, d.id) });
+        rows.push({
+          at,
+          kind: 'input',
+          text: describe(byId, d.id),
+          // Never the value: the recorder masks it, and re-deriving it here
+          // would undo that.
+          attrs: attrsOf([
+            ['element', byId.get(d.id)?.tag?.toLowerCase()],
+            ['value', 'masked by the recorder'],
+          ]),
+        });
       } else if (d.source === S.Scroll) {
         scrollTimes.push(at);
         if (at - lastScrollEnd > SCROLL_GAP_MS) {
@@ -158,7 +198,12 @@ export function analyse(events: eventWithTime[]): Analysis {
         }
         lastScrollEnd = at;
       } else if (d.source === S.ViewportResize) {
-        rows.push({ at, kind: 'resize', text: `${d.width}×${d.height}` });
+        rows.push({
+          at,
+          kind: 'resize',
+          text: `${d.width}×${d.height}`,
+          attrs: attrsOf([['width', String(d.width)], ['height', String(d.height)]]),
+        });
       }
     }
   }

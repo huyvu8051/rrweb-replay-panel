@@ -33,6 +33,12 @@ export interface Row {
   detail?: string;
   flag?: 'rage' | 'dead';
   net?: Net;
+  /**
+   * What the row says when opened. Label/value pairs rather than a blob,
+   * because every tab renders them the same way and a blob would have to
+   * be parsed back apart to do that.
+   */
+  attrs?: Array<[string, string]>;
 }
 
 export interface Net {

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useStyles2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
@@ -6,6 +6,7 @@ import type { Row } from '../replay/types';
 import { fmt } from '../replay/fmt';
 import { activeIndex } from '../replay/useThrottled';
 import { useFollow } from '../replay/useFollow';
+import { Details, DetailsToggle } from './Details';
 
 /**
  * Everything that happened, in one list.
@@ -38,27 +39,38 @@ export function Feed({ rows, currentMs, onSeek, query, follow }: Props) {
   // list and then highlighting a hidden row would highlight nothing.
   const active = useMemo(() => activeIndex(shown.map((r) => r.at), currentMs), [shown, currentMs]);
   const { container, rows: rowEls } = useFollow(active, follow);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
 
   return (
     <>
       <div className={styles.list} ref={container}>
         {shown.length === 0 && <p className={styles.empty}>Nothing matches.</p>}
-        {shown.map((r, i) => (
-          <button
-            key={i}
-            type="button"
-            ref={(el) => {
-              rowEls.current[i] = el;
-            }}
-            className={i === active ? styles.rowNow : styles.row}
-            title={r.detail || r.text}
-            onClick={() => onSeek(r.at)}
-          >
-            <span className={styles.at}>{fmt(r.at)}</span>
-            <span className={kindStyle(styles, r)}>{r.flag ?? r.kind}</span>
-            <span className={styles.text}>{r.text}</span>
-          </button>
-        ))}
+        {shown.map((r, i) => {
+          const hasDetails = Boolean(r.attrs?.length || r.detail);
+          return (
+            <div key={i} className={i === active ? styles.lineNow : styles.line}>
+              <button
+                type="button"
+                ref={(el) => {
+                  rowEls.current[i] = el;
+                }}
+                className={styles.row}
+                title="Jump to this event"
+                onClick={() => onSeek(r.at)}
+              >
+                <span className={styles.at}>{fmt(r.at)}</span>
+                <span className={kindStyle(styles, r)}>{r.flag ?? r.kind}</span>
+                <span className={styles.text}>{r.text}</span>
+              </button>
+              {hasDetails && (
+                <span className={styles.toggle}>
+                  <DetailsToggle open={!!open[i]} onClick={() => setOpen((o) => ({ ...o, [i]: !o[i] }))} />
+                </span>
+              )}
+              {hasDetails && open[i] && <Details attrs={r.attrs} text={r.detail} />}
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -90,20 +102,27 @@ const rowBase = (theme: GrafanaTheme2) => ({
   color: theme.colors.text.primary,
   cursor: 'pointer',
   padding: theme.spacing(0.75, 1),
-  borderBottom: `1px solid ${theme.colors.border.weak}`,
   fontSize: theme.typography.bodySmall.fontSize,
-  '&:hover': { background: theme.colors.background.secondary },
 });
 
 const getStyles = (theme: GrafanaTheme2) => ({
   head: css({ padding: theme.spacing(1), borderBottom: `1px solid ${theme.colors.border.weak}` }),
   list: css({ maxHeight: 420, overflowY: 'auto' }),
-  row: css(rowBase(theme)),
-  rowNow: css({
-    ...rowBase(theme),
+  // The clickable part is the row; the line wraps it with the toggle and
+  // the opened details, so expanding does not move the seek target.
+  line: css({
+    position: 'relative',
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
+    '&:hover': { background: theme.colors.background.secondary },
+  }),
+  lineNow: css({
+    position: 'relative',
+    borderBottom: `1px solid ${theme.colors.border.weak}`,
     background: theme.colors.background.secondary,
     boxShadow: `inset 2px 0 0 ${theme.colors.primary.border}`,
   }),
+  row: css(rowBase(theme)),
+  toggle: css({ position: 'absolute', right: theme.spacing(0.5), top: theme.spacing(0.25) }),
   at: css({ color: theme.colors.text.secondary, fontFamily: theme.typography.fontFamilyMonospace }),
   kind: css({
     color: theme.colors.text.secondary,
