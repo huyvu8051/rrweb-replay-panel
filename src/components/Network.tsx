@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useStyles2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
 import type { Row } from '../replay/types';
 import { bytes, fmt } from '../replay/fmt';
+import { activeIndex } from '../replay/useThrottled';
+import { useFollow } from '../replay/useFollow';
 
 /**
  * The requests, as close to a network panel as the data allows.
@@ -19,9 +21,17 @@ import { bytes, fmt } from '../replay/fmt';
  * origin does not send `Timing-Allow-Origin`. That is a privacy default,
  * not a gap in this panel.
  */
-export function Network({ rows }: { rows: Row[] }) {
+interface Props {
+  rows: Row[];
+  currentMs: number;
+  onSeek: (ms: number) => void;
+}
+
+export function Network({ rows, currentMs, onSeek }: Props) {
   const styles = useStyles2(getStyles);
   const nets = rows.map((r) => r.net!).filter(Boolean);
+  const active = useMemo(() => activeIndex(rows.map((r) => r.at), currentMs), [rows, currentMs]);
+  const { container, rows: rowEls } = useFollow(active);
   if (!nets.length) {
     return <p className={styles.empty}>No requests in this recording.</p>;
   }
@@ -38,12 +48,21 @@ export function Network({ rows }: { rows: Row[] }) {
         )}
         <div>No method and no headers: Resource Timing does not carry them.</div>
       </div>
-      <div className={styles.list}>
+      <div className={styles.list} ref={container}>
         {rows.map((r, i) => {
           const n = r.net!;
           const slow = (n.ms || 0) >= slowest * 0.6;
           return (
-            <div key={i} className={styles.row} title={n.url}>
+            <button
+              key={i}
+              type="button"
+              ref={(el) => {
+                rowEls.current[i] = el;
+              }}
+              className={i === active ? styles.rowNow : styles.row}
+              title={n.url}
+              onClick={() => onSeek(r.at)}
+            >
               <span className={styles.at}>{fmt(r.at)}</span>
               <span className={styles.path}>{n.path || n.url}</span>
               <span className={styles.dim}>{n.initiator === 'xmlhttprequest' ? 'xhr' : n.initiator}</span>
@@ -69,7 +88,7 @@ export function Network({ rows }: { rows: Row[] }) {
                   />
                 )}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -89,6 +108,24 @@ function phases(n: NonNullable<Row['net']>) {
   ].filter((p) => p.ms > 0);
 }
 
+const netRowBase = (theme: GrafanaTheme2) => ({
+  display: 'grid',
+  gridTemplateColumns: '40px minmax(0,1fr) 44px 32px 48px 48px',
+  gap: theme.spacing(0.5),
+  alignItems: 'center',
+  width: '100%',
+  textAlign: 'left' as const,
+  border: 'none',
+  background: 'none',
+  color: theme.colors.text.primary,
+  cursor: 'pointer',
+  padding: theme.spacing(0.75, 1),
+  borderBottom: `1px solid ${theme.colors.border.weak}`,
+  fontFamily: theme.typography.fontFamilyMonospace,
+  fontSize: 11,
+  '&:hover': { background: theme.colors.background.secondary },
+});
+
 const getStyles = (theme: GrafanaTheme2) => ({
   note: css({
     padding: theme.spacing(1),
@@ -97,15 +134,11 @@ const getStyles = (theme: GrafanaTheme2) => ({
     borderBottom: `1px solid ${theme.colors.border.weak}`,
   }),
   list: css({ maxHeight: 420, overflowY: 'auto' }),
-  row: css({
-    display: 'grid',
-    gridTemplateColumns: '40px minmax(0,1fr) 44px 32px 48px 48px',
-    gap: theme.spacing(0.5),
-    alignItems: 'center',
-    padding: theme.spacing(0.75, 1),
-    borderBottom: `1px solid ${theme.colors.border.weak}`,
-    fontFamily: theme.typography.fontFamilyMonospace,
-    fontSize: 11,
+  row: css(netRowBase(theme)),
+  rowNow: css({
+    ...netRowBase(theme),
+    background: theme.colors.background.secondary,
+    boxShadow: `inset 2px 0 0 ${theme.colors.primary.border}`,
   }),
   at: css({ color: theme.colors.text.secondary }),
   path: css({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),

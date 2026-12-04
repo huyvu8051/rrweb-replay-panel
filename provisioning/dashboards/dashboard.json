@@ -39,9 +39,10 @@
   "panels": [
     {
       "type": "table",
-      "title": "Recorded sessions \u2014 click one to play it",
+      "title": "Recorded sessions",
+      "description": "Click a session id to play it below.\n\nBuilt from the pointer lines the replay store writes per batch, grouped by session: the first and last line bound the recording, and the chunk and byte counts sum across it.\n\nEvents counts what was stored. The player shows a few fewer: anything recorded before the first full DOM snapshot is dropped, because it describes changes to a page the player never built.\n\nLoki keeps these lines seven days. The recordings themselves are not expired, so an older session still plays from a direct link -- it just stops appearing here.",
       "gridPos": {
-        "h": 10,
+        "h": 11,
         "w": 24,
         "x": 0,
         "y": 0
@@ -57,46 +58,130 @@
             "type": "loki",
             "uid": "P8E80F9AEF21F6940"
           },
-          "queryType": "instant",
-          "expr": "sum by (session_id, app_name) (sum_over_time({app=\"open-diy\"} |= `faro.session_recording.stored` | logfmt | app_name=`$app` | unwrap event_data_chunks [$__range]))"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
-          },
-          "queryType": "instant",
-          "expr": "sum by (session_id) (sum_over_time({app=\"open-diy\"} |= `faro.session_recording.stored` | logfmt | app_name=`$app` | unwrap event_data_gz_bytes [$__range]))"
+          "queryType": "range",
+          "expr": "{app=\"open-diy\"} |= `faro.session_recording.stored` | logfmt | app_name=`$app` | label_format page_path=`{{ regexReplaceAll \"^https?://[^/]+\" .page_url \"\" }}`",
+          "maxLines": 5000
         }
       ],
       "transformations": [
         {
-          "id": "joinByField",
+          "id": "extractFields",
           "options": {
-            "byField": "session_id",
-            "mode": "outer"
+            "source": "labels",
+            "replace": false,
+            "keepTime": false
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "event_data_chunks",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "event_data_gz_bytes",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "session_id": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "Time": {
+                "aggregations": [
+                  "min",
+                  "max"
+                ],
+                "operation": "aggregate"
+              },
+              "event_data_chunks": {
+                "aggregations": [
+                  "sum"
+                ],
+                "operation": "aggregate"
+              },
+              "event_data_gz_bytes": {
+                "aggregations": [
+                  "sum"
+                ],
+                "operation": "aggregate"
+              },
+              "browser_name": {
+                "aggregations": [
+                  "lastNotNull"
+                ],
+                "operation": "aggregate"
+              },
+              "browser_os": {
+                "aggregations": [
+                  "lastNotNull"
+                ],
+                "operation": "aggregate"
+              },
+              "page_path": {
+                "aggregations": [
+                  "lastNotNull"
+                ],
+                "operation": "aggregate"
+              }
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "alias": "Duration",
+            "mode": "binary",
+            "replaceFields": false,
+            "binary": {
+              "left": {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Time (max)"
+                }
+              },
+              "operator": "-",
+              "right": {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Time (min)"
+                }
+              }
+            }
           }
         },
         {
           "id": "organize",
           "options": {
             "excludeByName": {
-              "Time": true,
-              "Time 1": true,
-              "Time 2": true
+              "Time (min)": true
             },
             "renameByName": {
               "session_id": "Session",
-              "app_name": "App",
-              "Value #A": "Chunks",
-              "Value #B": "Stored"
+              "Time (max)": "Last seen",
+              "event_data_chunks (sum)": "Events",
+              "event_data_gz_bytes (sum)": "Stored",
+              "browser_name (lastNotNull)": "Browser",
+              "browser_os (lastNotNull)": "OS",
+              "page_path (lastNotNull)": "Page"
             },
             "indexByName": {
               "session_id": 0,
-              "app_name": 1,
-              "Value #A": 2,
-              "Value #B": 3
+              "Time (max)": 1,
+              "Duration": 2,
+              "browser_name (lastNotNull)": 4,
+              "browser_os (lastNotNull)": 5,
+              "event_data_chunks (sum)": 6,
+              "event_data_gz_bytes (sum)": 7,
+              "page_path (lastNotNull)": 3
             }
           }
         },
@@ -105,7 +190,7 @@
           "options": {
             "sort": [
               {
-                "field": "Stored",
+                "field": "Last seen",
                 "desc": true
               }
             ]
@@ -115,8 +200,10 @@
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "align": "left",
-            "filterable": true
+            "align": "right",
+            "cellOptions": {
+              "type": "auto"
+            }
           }
         },
         "overrides": [
@@ -127,13 +214,129 @@
             },
             "properties": [
               {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
                 "id": "links",
                 "value": [
                   {
                     "title": "Play this session",
-                    "url": "/d/session-replay/session-replay?var-app=${__data.fields.App}&var-session=${__value.raw}&from=${__from}&to=${__to}"
+                    "url": "/d/session-replay/session-replay?var-app=$app&var-session=${__value.raw}&from=${__from}&to=${__to}"
                   }
                 ]
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last seen"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocalNoDateIfToday"
+              },
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Page"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Browser"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "OS"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Events"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 75
               }
             ]
           },
@@ -146,6 +349,29 @@
               {
                 "id": "unit",
                 "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "semi-dark-blue"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 115
               }
             ]
           }
@@ -154,7 +380,14 @@
       "options": {
         "cellHeight": "sm",
         "footer": {
-          "show": false
+          "show": true,
+          "reducer": [
+            "count"
+          ],
+          "fields": [
+            "Session"
+          ],
+          "countRows": false
         }
       }
     },

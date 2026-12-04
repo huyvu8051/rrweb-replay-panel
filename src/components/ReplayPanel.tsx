@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelProps, type GrafanaTheme2 } from '@grafana/data';
 import { useStyles2, Alert, Combobox, LoadingPlaceholder } from '@grafana/ui';
 import { css } from '@emotion/css';
@@ -7,6 +7,7 @@ import { assemble } from '../replay/recording';
 import { analyse } from '../replay/analyse';
 import { fetchChunks, fetchContext } from '../replay/store';
 import type { Analysis, Recording, Row } from '../replay/types';
+import { useThrottledSetter } from '../replay/useThrottled';
 import { Player } from './Player';
 import { Feed } from './Feed';
 import { Network } from './Network';
@@ -38,6 +39,14 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
   const [loaded, setLoaded] = useState<Loaded>({ key: '', recordings: [], context: [] });
   const [picked, setPicked] = useState(0);
   const [tab, setTab] = useState<'feed' | 'net'>('feed');
+  // The playhead, throttled: the player reports it every frame and the
+  // lists only need it often enough to move a highlight.
+  const [currentMs, setCurrentMs] = useThrottledSetter(250);
+  const seekRef = useRef<(ms: number) => void>(() => undefined);
+  const onSeeker = useCallback((fn: (ms: number) => void) => {
+    seekRef.current = fn;
+  }, []);
+  const seek = useCallback((ms: number) => seekRef.current(ms), []);
   // Guards a slow fetch for a session the dashboard has already moved on
   // from landing on top of a newer one.
   const wanted = useRef('');
@@ -128,7 +137,14 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
         <Alert severity="warning" title="Cannot play this recording">{rec.error}</Alert>
       ) : (
         <div className={wide ? styles.cols : styles.rowsOnly}>
-          <Player recording={rec!} analysis={analysis!} context={context} width={wide ? width - 390 : width} />
+          <Player
+            recording={rec!}
+            analysis={analysis!}
+            context={context}
+            width={wide ? width - 390 : width}
+            onTime={setCurrentMs}
+            onSeeker={onSeeker}
+          />
           <div className={styles.side}>
             <div className={styles.tabs}>
               <button
@@ -148,7 +164,11 @@ export function ReplayPanel({ options, width, height, replaceVariables }: PanelP
                 network {nets.length ? nets.length : ''}
               </button>
             </div>
-            {tab === 'feed' ? <Feed rows={feedRows} /> : <Network rows={nets} />}
+            {tab === 'feed' ? (
+              <Feed rows={feedRows} currentMs={currentMs} onSeek={seek} />
+            ) : (
+              <Network rows={nets} currentMs={currentMs} onSeek={seek} />
+            )}
           </div>
         </div>
       )}

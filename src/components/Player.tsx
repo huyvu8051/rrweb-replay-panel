@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useStyles2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import type { GrafanaTheme2 } from '@grafana/data';
@@ -12,6 +12,10 @@ interface Props {
   analysis: Analysis;
   context: Row[];
   width: number;
+  /** Called with the playhead position, so the lists can follow it. */
+  onTime: (ms: number) => void;
+  /** Handed back so a row click can move the playhead. */
+  onSeeker: (seek: (ms: number) => void) => void;
 }
 
 /**
@@ -24,7 +28,7 @@ interface Props {
  * the local pass found none, because every click sat inside the seven
  * seconds a post-hoc detector has to refuse.
  */
-export function Player({ recording, analysis, context, width }: Props) {
+export function Player({ recording, analysis, context, width, onTime, onSeeker }: Props) {
   const styles = useStyles2(getStyles);
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<any>(null);
@@ -45,6 +49,10 @@ export function Player({ recording, analysis, context, width }: Props) {
         mouseTail: false,
       },
     });
+    player.current.addEventListener('ui-update-current-time', (e: any) => {
+      onTime(typeof e?.payload === 'number' ? e.payload : 0);
+    });
+
     return () => {
       try {
         player.current?.$destroy();
@@ -54,15 +62,24 @@ export function Player({ recording, analysis, context, width }: Props) {
       }
       player.current = null;
     };
-  }, [recording, width]);
+    // `onTime` is in here and is required to be stable -- the panel
+    // memoises it. A new function each render would tear the player down
+    // and rebuild it on every frame it reported.
+  }, [recording, width, onTime]);
 
-  const seek = (ms: number) => {
+  const seek = useCallback((ms: number) => {
     try {
       player.current?.goto(Math.max(0, ms));
     } catch {
       // Seeking a player that has gone away is not worth an error boundary.
     }
-  };
+  }, []);
+
+  // Published upward once, so the feed and the network list can move the
+  // playhead without either of them knowing what a player is.
+  useEffect(() => {
+    onSeeker(seek);
+  }, [onSeeker, seek]);
 
   const marks = [
     ...analysis.rage.map((r) => ({ at: r.at, kind: 'rage' as const, title: `${r.count} clicks in a row` })),
