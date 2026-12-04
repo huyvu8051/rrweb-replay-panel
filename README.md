@@ -33,11 +33,13 @@ showing. The lines also stay in the activity feed, deliberately — an error
 matters in the timeline because of the click before it, and matters in the
 console without the clicks. DevTools makes the same split.
 
-`console.log` is absent and not by oversight: the SDK's default disabled
-levels include it, and it is both the noisiest and the most likely to
-carry whatever somebody dumped while debugging. `console.error` arrives as
-an exception rather than a log, so the error level holds entries nothing
-ever threw.
+Which levels arrive is the app's decision, not the panel's. Faro disables
+`debug` and `trace` by default, and `log` unless the app re-enables it;
+a level the app does not send looks exactly like a quiet session from
+here, so the empty state says so rather than showing nothing.
+
+`console.error` arrives as an exception rather than a log, so the error
+level holds entries nothing ever threw.
 
 **An activity feed** — navigations, clicks, inputs, scroll bursts, plus the
 exceptions, console lines and web vitals the store fetches from Loki. One

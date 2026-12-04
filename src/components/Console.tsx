@@ -20,9 +20,10 @@ import { useFollow } from '../replay/useFollow';
  * rather than a log -- the SDK converts it, prefixed "console.error:" --
  * so the error level holds things nothing ever threw.
  *
- * `console.log` is absent, and not by oversight: the SDK's default
- * disabled levels include it, and it is both the noisiest and the most
- * likely to carry whatever somebody dumped while debugging.
+ * Which levels arrive is the app's decision, not this panel's. Faro
+ * disables debug and trace by default, and log unless the app re-enables
+ * it -- webcaldav does. A level the app does not send looks exactly like a
+ * quiet session from here, which is why the empty state says so.
  */
 type Level = 'all' | 'error' | 'warn' | 'log';
 
@@ -60,7 +61,19 @@ export function Console({
   const { container, rows: rowEls } = useFollow(active);
 
   if (!rows.length) {
-    return <p className={styles.empty}>Nothing was logged in this recording.</p>;
+    // Naming what is not collected, because an empty console reads as
+    // "nothing happened" and the usual cause is a level the app chose not
+    // to send. Someone looking at this tab will not read a README to find
+    // that out.
+    return (
+      <p className={styles.empty}>
+        Nothing was captured in this recording.
+        <br />
+        <br />
+        Which levels arrive is the app&apos;s choice. Faro disables <code>debug</code> and{' '}
+        <code>trace</code> by default, and <code>log</code> unless the app re-enables it.
+      </p>
+    );
   }
 
   return (
@@ -80,6 +93,7 @@ export function Console({
       </div>
       <div className={styles.list} ref={container}>
         {shown.length === 0 && <p className={styles.empty}>Nothing at this level.</p>}
+
         {shown.map((r, i) => {
           // Only offer the expander when the detail says more than the
           // message already did -- most of these stack traces are one line
