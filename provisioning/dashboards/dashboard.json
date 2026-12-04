@@ -1,8 +1,17 @@
 {
+  "uid": "session-replay",
   "title": "Session replay",
-  "uid": "rrweb-replay",
+  "tags": [
+    "frontend",
+    "replay"
+  ],
+  "timezone": "browser",
   "schemaVersion": 39,
-  "time": { "from": "now-24h", "to": "now" },
+  "version": 0,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
   "templating": {
     "list": [
       {
@@ -10,36 +19,173 @@
         "type": "textbox",
         "label": "App",
         "query": "webcaldav",
-        "current": { "text": "webcaldav", "value": "webcaldav" }
+        "current": {
+          "text": "webcaldav",
+          "value": "webcaldav"
+        }
       },
       {
         "name": "session",
         "type": "textbox",
         "label": "Session",
         "query": "",
-        "current": { "text": "", "value": "" }
+        "current": {
+          "text": "",
+          "value": ""
+        }
       }
     ]
   },
   "panels": [
     {
-      "type": "text",
-      "title": "How to use",
-      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 },
+      "type": "table",
+      "title": "Recorded sessions \u2014 click one to play it",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "P8E80F9AEF21F6940"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "queryType": "instant",
+          "expr": "sum by (session_id, app_name) (sum_over_time({app=\"open-diy\"} |= `faro.session_recording.stored` | logfmt | app_name=`$app` | unwrap event_data_chunks [$__range]))"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "queryType": "instant",
+          "expr": "sum by (session_id) (sum_over_time({app=\"open-diy\"} |= `faro.session_recording.stored` | logfmt | app_name=`$app` | unwrap event_data_gz_bytes [$__range]))"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "session_id",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true
+            },
+            "renameByName": {
+              "session_id": "Session",
+              "app_name": "App",
+              "Value #A": "Chunks",
+              "Value #B": "Stored"
+            },
+            "indexByName": {
+              "session_id": 0,
+              "app_name": 1,
+              "Value #A": 2,
+              "Value #B": 3
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Stored",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Session"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Play this session",
+                    "url": "/d/session-replay/session-replay?var-app=${__data.fields.App}&var-session=${__value.raw}&from=${__from}&to=${__to}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stored"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
       "options": {
-        "mode": "markdown",
-        "content": "Paste a session id into the **Session** variable above. Ids come from `GET /sessions` on the replay store, or from a Loki table of `faro.session_recording.stored` lines.\n\nThe panel reads the recording from the store directly: the chunks are objects in Garage and no datasource can reach them."
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
       }
     },
     {
       "type": "opendiy-rrwebreplay-panel",
       "title": "Replay",
-      "gridPos": { "h": 22, "w": 24, "x": 0, "y": 4 },
+      "gridPos": {
+        "h": 24,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      },
       "options": {
         "storeUrl": "https://replay.opendiy.vn",
         "app": "$app",
         "session": "$session",
         "showContext": true
+      }
+    },
+    {
+      "type": "text",
+      "title": "Where this comes from",
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "The table counts `faro.session_recording.stored` pointer lines in Loki, which keep seven days. The recordings themselves are objects in Garage and are not expired, so a session older than that still plays \u2014 it just stops appearing here.\n\nThe panel fetches from the replay store directly, so it carries no Grafana credential; the store has no access control of its own yet.\n\nDead and rage clicks come from two detectors. Faro decides in the browser with a wall clock; the panel decides afterwards from the events and cannot judge the last seven seconds of a recording."
       }
     }
   ]

@@ -1,7 +1,19 @@
 apiVersion: 1
 
 datasources:
-  - name: TestData DB
-    type: testdata
-    uid: trlxrdZVk
-    isDefault: true
+  # Points at a port-forward of the real Loki, so the session table can be
+  # tested against real pointer lines rather than invented ones:
+  #   kubectl port-forward -n loki svc/loki 9456:3100
+  #
+  # The uid matches production's, so the provisioned dashboard is the same
+  # JSON in both places -- a dashboard that needs editing to move between
+  # dev and prod is a dashboard that gets tested in neither.
+  - name: Loki
+    type: loki
+    uid: P8E80F9AEF21F6940
+    access: proxy
+    url: http://host.containers.internal:9456
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+    secureJsonData:
+      httpHeaderValue1: fake
